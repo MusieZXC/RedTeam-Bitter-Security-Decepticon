@@ -1,0 +1,63 @@
+version: '3.8'
+
+networks:
+  decepticon-net:
+    driver: bridge
+  sandbox-net:
+    driver: bridge
+
+services:
+  # Management Plane Services
+  postgres:
+    image: postgres:16-alpine
+    networks:
+      - decepticon-net
+    environment:
+      POSTGRES_USER: decepticon
+      POSTGRES_PASSWORD: secret_password
+      POSTGRES_DB: litellm
+    ports:
+      - "5432:5432"
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    networks:
+      - decepticon-net
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: "postgresql://decepticon:secret_password@postgres:5432/litellm"
+
+  # Dual-Homed Knowledge Graph
+  neo4j:
+    image: neo4j:5-community
+    networks:
+      - decepticon-net
+      - sandbox-net
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: "neo4j/password123"
+
+  runtime-agent:
+    build:
+      context: .
+      dockerfile: containers/Dockerfile.runtime
+    networks:
+      - decepticon-net
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      DECEPTICON_LLM__PROXY_URL: "http://litellm:4000"
+      SANDBOX_URL: "http://kali-sandbox:8080"
+
+  # Execution Sandbox Plane
+  kali-sandbox:
+    build:
+      context: .
+      dockerfile: containers/Dockerfile.sandbox
+    networks:
+      - sandbox-net
+    ports:
+      - "8080:8080"
